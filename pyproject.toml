@@ -1,0 +1,36 @@
+[project]
+name = "cma-csa-comparison"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "riko111", email = "adrianoskar007@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "cma>=4.6.0",
+    "cmaes>=0.13.1",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pydes",
+]
+
+[project.scripts]
+cma-csa-comparison = "cma_csa_comparison:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Rebuild the installed (non-editable, on the cluster) package whenever its sources change; by
+# default uv only watches pyproject.toml and would keep running a stale copy of src/. pydes has
+# the same setting in its own pyproject.toml.
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]
+# Copy package files into .venv instead of hard-linking them from the uv cache: on the NFS
+# home of the cluster, hard-linked files went missing on compute nodes
+link-mode = "copy"
+
+[tool.uv.sources]
+# Sibling checkout: on the cluster pydes must also sit next to this project
+pydes = { path = "../pydes", editable = true }
