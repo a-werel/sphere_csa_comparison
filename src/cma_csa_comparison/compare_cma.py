@@ -48,14 +48,13 @@ PSETS = {
 PSET_NAMES = list(PSETS)
 
 # Compared variants: name (used in result file names and on the command line) -> step-size rule
-# of cma_step_size.STEP_SIZE_RULES ("none" = sigma stays at sigma0)
+# of cma_step_size.STEP_SIZE_RULES. A constant-sigma variant ("none") is left out: with
+# sigma0 ~ 58 nearly every point falls outside the bounds and is resampled, so runs are very slow.
 CMA_VARIANTS = {
-    "cma": "none",
     "csa": "csa",
     "sfa": "my",
 }
 VARIANT_LABELS = {
-    "cma": "CMA",
     "csa": "CMA + CSA",
     "sfa": "CMA + SFA",
 }

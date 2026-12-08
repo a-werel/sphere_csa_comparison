@@ -7,7 +7,7 @@
 #SBATCH --ntasks=1                 # liczba zadań (jeden proces Pythona z multiprocessing)
 #SBATCH --cpus-per-task=128        # cały węzeł h51-h53 = rozmiar puli procesów
 #SBATCH --mem=64G                  # pamięć RAM (128 workerów, historia średniej sfa ~50 MB przy D=100)
-#SBATCH --time=08:00:00            # szacunek ~2-3 h przy 128 workerach (wariant cma ~10 min na przebieg D=100), z zapasem
+#SBATCH --time=08:00:00            # z zapasem: najdłuższe są przebiegi sfa przy D=100 (~5 min na klastrze)
 
 # Użycie (z katalogu projektu; ../pydes musi leżeć obok):
 #   sbatch run_experiments.slurm                 # wszystkie warianty
@@ -24,7 +24,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 # home jest na NFS: uv kopiuje pliki pakietów do .venv zamiast robić twarde dowiązania do cache
 export UV_LINK_MODE=copy
 
-# Warianty z argumentów sbatch (klucze CMA_VARIANTS: cma, csa, sfa). Bez argumentów: wszystkie.
+# Warianty z argumentów sbatch (klucze CMA_VARIANTS: csa, sfa). Bez argumentów: wszystkie.
 VARIANTS=("$@")
 
 # Wyniki są dopisywane do plików, więc stare wyniki pomieszałyby się z nowymi

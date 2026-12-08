@@ -246,10 +246,26 @@ class CMAWithStepSize(CMA):
         self._record_mean_shift = record_mean_shift
         self._initial_mean = self._mean.copy()
         self._mean_shifts: list[np.ndarray] = []
+        # cache of B·diag(D) for _sample_solution, valid while B is the same object
+        self._BD: np.ndarray | None = None
+        self._BD_source: np.ndarray | None = None
 
     @property
     def sigma(self) -> float:
         return self._sigma
+
+    def _sample_solution(self) -> np.ndarray:
+        # Same as CMA._sample_solution, but B·diag(D) is computed once per eigendecomposition
+        # instead of on every draw: it is an n^3 product, and with bounds ask() draws up to
+        # n_max_resampling + 1 times per point. B * D gives bitwise the same matrix.
+        B, D = self._eigen_decomposition()
+        BD = self._BD
+        if BD is None or self._BD_source is not B:
+            BD = self._BD = B * D
+            self._BD_source = B
+        z = self._rng.randn(self._n_dim)  # ~ N(0, I)
+        y = BD.dot(z)  # ~ N(0, C)
+        return self._mean + self._sigma * y  # ~ N(m, σ^2 C)
 
     @property
     def mean_shift_history(self) -> np.ndarray:
