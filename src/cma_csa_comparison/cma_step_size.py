@@ -126,47 +126,39 @@ class CSA(StepSizeAdaptation):
         norm_p_sigma = np.linalg.norm(self.p_sigma)
         return ctx.sigma * np.exp((c / self.d_sigma) * (norm_p_sigma / ctx.chi_n - 1))
 
-
 class MyStepSize(StepSizeAdaptation):
     """Sigma rule driven by the directions of the last H mean shifts.
 
-    The average of the last H unit shift directions is compared with what a
-    random walk would give: for random directions H * ||average||^2 ~ 1.
-    Larger (consistent directions) -> increase sigma, smaller -> decrease.
+    S = H * ||mean of the last H unit shift directions||^2 is 1 on average under
+    random selection (for any sampling shape), > 1 for consistent directions and
+    < 1 for opposed ones. sqrt(S) plays the role of |p_sigma| / chi_n in CSA:
+        ln sigma += (c_sigma / d_sigma) * (sqrt(S) - 1), clipped to [-1, 1] as in CSA.
+    H = (2 - c_sigma) / c_sigma is the effective number of steps in CSA's path.
     """
 
     needs_mean_shift_history = True
 
-    def __init__(self, alpha: float = 0.01, history: int | None = None):
-        self.alpha = alpha
+    def __init__(self, history: int | None = None):
+        if history is not None and history < 2:
+            raise ValueError("history must be at least 2")
         self.history = history
 
     def setup(self, n_dim: int, popsize: int, mu_eff: float) -> None:
-        self.n_dims = n_dim
+        self.c_sigma = (mu_eff + 2) / (n_dim + mu_eff + 5)
+        self.d_sigma = 1 + 2 * max(0, math.sqrt((mu_eff - 1) / (n_dim + 1)) - 1) + self.c_sigma
         if self.history is None:
-            c_sigma = (mu_eff + 2) / (self.n_dims + mu_eff + 5)
-            self.history_size = max(2, math.floor((2 - c_sigma) / c_sigma + 0.5))
+            self.history_size = max(2, math.floor((2 - self.c_sigma) / self.c_sigma + 0.5))
         else:
             self.history_size = self.history
 
     def update(self, ctx: StepSizeContext) -> float:
-        shifts = ctx.mean_shift_history
-        if len(shifts) < self.history_size:
-            return ctx.sigma  # not enough history yet
-        mean_vector_shift = np.mean(
-            [
-                shifts[-idx] / np.linalg.norm(shifts[-idx])
-                for idx in range(1, self.history_size + 1)
-            ],
-            axis=0,
-        )
-        signal = self.history_size * np.sum(mean_vector_shift**2)
-        if signal >= 1.5:
-            return ctx.sigma * (1 + self.alpha)
-        elif signal <= 0.5:
-            return ctx.sigma * (1 - self.alpha)
-        return ctx.sigma
-
+        recent = [s for s in ctx.mean_shift_history[-self.history_size:] if np.any(s)]
+        if len(recent) < self.history_size:
+            return ctx.sigma  # not enough (non-zero) shifts yet
+        units = [s / np.linalg.norm(s) for s in recent]
+        signal = self.history_size * np.sum(np.mean(units, axis=0) ** 2)   # S = H * a^2 >= 0
+        log_step = (self.c_sigma / self.d_sigma) * (math.sqrt(signal) - 1)
+        return ctx.sigma * math.exp(min(1.0, max(-1.0, log_step)))
 
 # Names accepted by make_step_size() and CMAWithStepSize(step_size=...).
 # Register every new rule here.
