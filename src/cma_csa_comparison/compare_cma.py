@@ -14,15 +14,12 @@ import numpy as np
 from numpy.typing import NDArray
 from pydes.CECProblem import CECProblem
 from pydes.ECDFVisualize import (
-    ERROR_FLOOR,
-    AllTargetsHit,
-    CheckpointRecorder,
     make_targets,
     plot_ecdf_from_experiments_results,
     results_file,
 )
 
-from cma_csa_comparison.cma_step_size import CMAWithStepSize, make_step_size
+from cma_csa_comparison.rb_ipop_cmaes import run_rb_ipop_cmaes
 
 SEED = 2137
 N_RUNS = 25
@@ -61,41 +58,9 @@ VARIANT_LABELS = {
 
 
 def run_cmaes(problem, budget, popsize, seed, variant: str) -> NDArray:
-    """One CMA-ES run. Returns the best error f - f* at each checkpoint of BUDGET_FRACTIONS."""
-    recorder = CheckpointRecorder(
-        problem.evaluate_batch, problem.f_global, budget, stop_error=ERROR_FLOOR
-    )
-    lb, ub = problem.lb, problem.ub
-    x0 = (lb + ub) / 2
-    sigma0 = float(np.mean(ub - lb)) / np.sqrt(12)
-    step_size = make_step_size(CMA_VARIANTS[variant])
-    es = CMAWithStepSize(
-        x0,
-        sigma0,
-        step_size=step_size,
-        # the history grows with every generation: keep it only for rules that read it
-        record_mean_shift=step_size.needs_mean_shift_history,
-        # DES paper appendix uses cmaesr defaults: no negative (active) covariance update
-        active=False,
-        bounds=np.column_stack([lb, ub]),
-        seed=seed,
-        # None -> default λ = 4 + floor(3 ln n), μ = λ // 2, as in the paper
-        population_size=popsize,
-    )
-    lam = es.population_size
-    try:
-        while recorder.n_evals < budget and not es.should_stop():
-            X = np.array([es.ask() for _ in range(lam)])
-            # the last generation may not fit in the budget: evaluate only what is left
-            n = min(lam, budget - recorder.n_evals)
-            f = recorder.evaluate_batch(X[:n])
-            if n < lam:
-                break
-            es.tell(list(zip(X, f, strict=True)))
-    except AllTargetsHit:  # error <= 1e-8: the optimum is found, nothing more to record
-        pass
-    # checkpoints after an early stop keep the final best error
-    return recorder.checkpoint_errors()
+    """One RB-IPOP-CMA-ES run. Returns the best error f - f* at each checkpoint of
+    BUDGET_FRACTIONS."""
+    return run_rb_ipop_cmaes(problem, budget, popsize, seed, CMA_VARIANTS[variant])
 
 
 class Task(NamedTuple):
