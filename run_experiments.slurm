@@ -13,11 +13,13 @@
 #   sbatch run_experiments.slurm                 # wszystkie warianty
 #   sbatch run_experiments.slurm sfa             # dogranie wariantu do istniejących wyników
 #   sbatch --export=ALL,PYDES_DIMS=10 run_experiments.slurm [warianty]
+#   sbatch --export=ALL,CMA_OPTIMIZER=rb-ipop-cmaes run_experiments.slurm [warianty]
 
 set -euo pipefail
 
-# Wyniki w katalogu domowym
-export CMA_RESULTS_DIR="$HOME/cmaes_results"
+# Algorytm: cmaes (domyślnie, bez restartów) albo rb-ipop-cmaes. Każdy ma własny katalog wyników.
+export CMA_OPTIMIZER="${CMA_OPTIMIZER:-cmaes}"
+export CMA_RESULTS_DIR="$HOME/cmaes_results/$CMA_OPTIMIZER"
 export MPLBACKEND=Agg              # rysowanie bez ekranu
 # numpy nie może odpalać własnych wątków w każdym z 128 workerów
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
@@ -82,7 +84,7 @@ if ! uv run --frozen --no-editable python -c \
     exit 1
 fi
 
-echo "Start: $(date), węzeł: $(hostname), CPU: $SLURM_CPUS_PER_TASK, wyniki: $CMA_RESULTS_DIR"
+echo "Start: $(date), węzeł: $(hostname), CPU: $SLURM_CPUS_PER_TASK, algorytm: $CMA_OPTIMIZER, wyniki: $CMA_RESULTS_DIR"
 
 uv run --frozen --no-editable python -m cma_csa_comparison.compare_cma "${VARIANTS[@]}"
 
