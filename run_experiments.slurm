@@ -13,12 +13,12 @@
 #   sbatch run_experiments.slurm                 # wszystkie warianty
 #   sbatch run_experiments.slurm sfa             # dogranie wariantu do istniejących wyników
 #   sbatch --export=ALL,PYDES_DIMS=10 run_experiments.slurm [warianty]
-#   sbatch --export=ALL,CMA_OPTIMIZER=rb-ipop-cmaes run_experiments.slurm [warianty]
+#   sbatch --export=ALL,CMA_OPTIMIZER=cmaes run_experiments.slurm [warianty]   # bez restartów
 
 set -euo pipefail
 
-# Algorytm: cmaes (domyślnie, bez restartów) albo rb-ipop-cmaes. Każdy ma własny katalog wyników.
-export CMA_OPTIMIZER="${CMA_OPTIMIZER:-cmaes}"
+# Algorytm: rb-ipop-cmaes (domyślnie) albo cmaes (bez restartów). Każdy ma własny katalog wyników.
+export CMA_OPTIMIZER="${CMA_OPTIMIZER:-rb-ipop-cmaes}"
 export CMA_RESULTS_DIR="$HOME/cmaes_results/$CMA_OPTIMIZER"
 export MPLBACKEND=Agg              # rysowanie bez ekranu
 # numpy nie może odpalać własnych wątków w każdym z 128 workerów
