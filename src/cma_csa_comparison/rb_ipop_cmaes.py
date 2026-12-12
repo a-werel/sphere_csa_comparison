@@ -20,6 +20,7 @@ from numpy.typing import NDArray
 from pydes.ECDFVisualize import ERROR_FLOOR, AllTargetsHit, CheckpointRecorder
 
 from cma_csa_comparison.cma_step_size import CMAWithStepSize, make_step_size
+from cma_csa_comparison.cmaes_generation import budget_is_exhausted, run_generation
 
 INITIAL_STEP_SIZE = 7.0
 NUMBER_OF_RANDOM_START_CANDIDATES = 100
@@ -28,7 +29,7 @@ LARGEST_RESTART_SEED = 2**31
 
 
 def run_rb_ipop_cmaes(
-    problem, budget, initial_population_size, seed, step_size_rule: str
+    problem, budget, initial_population_size, seed, step_size_rule: str, d_sigma_factor: float
 ) -> NDArray:
     """Best error at every budget checkpoint; initial_population_size None means the RB-IPOP one."""
     recorder = CheckpointRecorder(
@@ -41,7 +42,12 @@ def run_rb_ipop_cmaes(
         while not budget_is_exhausted(recorder, budget):
             restart_seed = int(random_generator.integers(LARGEST_RESTART_SEED))
             optimizer = make_optimizer(
-                problem, starting_point, population_size, restart_seed, step_size_rule
+                problem,
+                starting_point,
+                population_size,
+                restart_seed,
+                step_size_rule,
+                d_sigma_factor,
             )
             run_until_restart(optimizer, recorder, budget)
             population_size *= 2
@@ -50,9 +56,7 @@ def run_rb_ipop_cmaes(
 
 
 def run_until_restart(optimizer, recorder, budget) -> None:
-    generations_between_mean_checks = 10 + math.ceil(
-        30 * optimizer.dim / optimizer.population_size
-    )
+    generations_between_mean_checks = 10 + math.ceil(30 * optimizer.dim / optimizer.population_size)
     previous_mean_value = math.inf
     while not budget_is_exhausted(recorder, budget) and not optimizer.should_stop():
         run_generation(optimizer, recorder, budget)
@@ -67,18 +71,11 @@ def run_until_restart(optimizer, recorder, budget) -> None:
         previous_mean_value = mean_value
 
 
-def run_generation(optimizer, recorder, budget) -> None:
-    population = np.array([optimizer.ask() for _ in range(optimizer.population_size)])
-    remaining_evaluations = budget - recorder.n_evals
-    affordable_population = population[:remaining_evaluations]
-    objective_values = recorder.evaluate_batch(affordable_population)
-    whole_population_was_evaluated = len(affordable_population) == len(population)
-    if whole_population_was_evaluated:
-        optimizer.tell(list(zip(population, objective_values, strict=True)))
-
-
-def make_optimizer(problem, starting_point, population_size, seed, step_size_rule):
-    step_size_adaptation = make_step_size(step_size_rule)
+def make_optimizer(problem, starting_point, population_size, seed, step_size_rule, d_sigma_factor):
+    if d_sigma_factor is not None:
+        step_size_adaptation = make_step_size(step_size_rule, d_sigma_factor=d_sigma_factor)
+    else:
+        step_size_adaptation = make_step_size(step_size_rule)
     search_space_bounds = np.column_stack([problem.lb, problem.ub])
     return CMAWithStepSize(
         starting_point,
@@ -105,7 +102,3 @@ def best_of_random_points(problem, recorder, budget, random_generator) -> NDArra
 def rb_ipop_initial_population_size(dimension) -> int:
     default_cmaes_population_size = 4 + math.floor(3 * math.log(dimension))
     return 4 * default_cmaes_population_size
-
-
-def budget_is_exhausted(recorder, budget) -> bool:
-    return recorder.n_evals >= budget

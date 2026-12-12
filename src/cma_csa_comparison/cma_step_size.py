@@ -126,6 +126,7 @@ class CSA(StepSizeAdaptation):
         norm_p_sigma = np.linalg.norm(self.p_sigma)
         return ctx.sigma * np.exp((c / self.d_sigma) * (norm_p_sigma / ctx.chi_n - 1))
 
+
 class MyStepSize(StepSizeAdaptation):
     """Sigma rule driven by the directions of the last H mean shifts.
 
@@ -138,27 +139,42 @@ class MyStepSize(StepSizeAdaptation):
 
     needs_mean_shift_history = True
 
-    def __init__(self, history: int | None = None):
+    def __init__(self, history: int | None = None, d_sigma_factor: float = 1.0):
         if history is not None and history < 2:
             raise ValueError("history must be at least 2")
         self.history = history
+        self.d_sigma_factor = d_sigma_factor
 
     def setup(self, n_dim: int, popsize: int, mu_eff: float) -> None:
         self.c_sigma = (mu_eff + 2) / (n_dim + mu_eff + 5)
         self.d_sigma = 1 + 2 * max(0, math.sqrt((mu_eff - 1) / (n_dim + 1)) - 1) + self.c_sigma
+        self.d_sigma *= self.d_sigma_factor
         if self.history is None:
-            self.history_size = max(2, math.floor((2 - self.c_sigma) / self.c_sigma + 0.5))
+            self.history_size = math.ceil(np.log(0.05) / np.log(1 - self.c_sigma))
+            # self.history_size = max(2, math.floor((2 - self.c_sigma) / self.c_sigma))
         else:
             self.history_size = self.history
 
     def update(self, ctx: StepSizeContext) -> float:
-        recent = [s for s in ctx.mean_shift_history[-self.history_size:] if np.any(s)]
+        recent = [s for s in ctx.mean_shift_history[-self.history_size :] if np.any(s)]
         if len(recent) < self.history_size:
             return ctx.sigma  # not enough (non-zero) shifts yet
-        units = [s / np.linalg.norm(s) for s in recent]
-        signal = self.history_size * np.sum(np.mean(units, axis=0) ** 2)   # S = H * a^2 >= 0
-        log_step = (self.c_sigma / self.d_sigma) * (math.sqrt(signal) - 1)
+        units = np.asarray(
+            [
+                ((1 - self.c_sigma) ** (self.history_size - 1 - i)) * (s / np.linalg.norm(s))
+                for i, s in enumerate(recent)
+            ]
+        )
+        # units = [s / np.linalg.norm(s) for s in recent]
+        # signal = self.history_size * np.sum(np.mean(units, axis=0) ** 2)
+        signal = (
+            1
+            / (np.sum([(1 - self.c_sigma) ** (2 * i) for i in range(self.history_size)]))
+            * np.linalg.norm(np.sum(units, axis=0)) ** 2
+        )  # S = H * a^2 >= 0
+        log_step = (self.c_sigma / self.d_sigma) * (np.sqrt(signal) - 1)
         return ctx.sigma * math.exp(min(1.0, max(-1.0, log_step)))
+
 
 # Names accepted by make_step_size() and CMAWithStepSize(step_size=...).
 # Register every new rule here.
@@ -245,6 +261,10 @@ class CMAWithStepSize(CMA):
     @property
     def sigma(self) -> float:
         return self._sigma
+
+    @property
+    def c_sigma(self) -> float:
+        return self.step_size.c_sigma
 
     def _sample_solution(self) -> np.ndarray:
         # Same as CMA._sample_solution, but B·diag(D) is computed once per eigendecomposition

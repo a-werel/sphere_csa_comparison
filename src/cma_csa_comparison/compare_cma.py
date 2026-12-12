@@ -1,6 +1,11 @@
 """CMA-ES (cmaes) with different step-size rules on CEC2017; result files and ECDF plots.
 
+The optimizer of the experiment is chosen by the environment variable CMA_OPTIMIZER: "cmaes", the
+default, is a single CMA-ES start without restarts, and "rb-ipop-cmaes" is RB-IPOP-CMA-ES with
+restarts. Every optimizer keeps its results in its own directory, so the two never mix.
+
 Run: ``uv run python -m cma_csa_comparison.compare_cma [variant ...]``
+or:  ``CMA_OPTIMIZER=rb-ipop-cmaes uv run python -m cma_csa_comparison.compare_cma [variant ...]``
 """
 
 import multiprocessing as mp
@@ -19,6 +24,7 @@ from pydes.ECDFVisualize import (
     results_file,
 )
 
+from cma_csa_comparison.plain_cmaes import run_plain_cmaes
 from cma_csa_comparison.rb_ipop_cmaes import run_rb_ipop_cmaes
 
 SEED = 2137
@@ -28,11 +34,15 @@ DIMS = [10, 30, 50, 100]
 N_WORKERS = int(os.environ.get("SLURM_CPUS_PER_TASK", os.cpu_count() or 1))
 BUDGET_PER_DIM = 10000  # budget = BUDGET_PER_DIM * n_dims
 
-# ~/cmaes_results unless CMA_RESULTS_DIR says otherwise. Not relative to __file__: with
-# `uv sync --no-editable` (cluster) this module lives in .venv/lib/.../site-packages. Not pydes'
-# DEFAULT_RESULTS_DIR either: it holds the DES experiments, with their own *_cma.txt files.
-RESULTS_DIR = Path(os.environ.get("CMA_RESULTS_DIR", Path.home() / "cmaes_results"))
-
+OPTIMIZERS = {
+    "cmaes": run_plain_cmaes,
+    "rb-ipop-cmaes": run_rb_ipop_cmaes,
+}
+DEFAULT_OPTIMIZER = "rb-ipop-cmaes"
+OPTIMIZER_LABELS = {
+    "cmaes": "CMA",
+    "rb-ipop-cmaes": "RB-IPOP-CMA",
+}
 TARGETS = make_targets()
 
 # Official CEC2017 groups (cecpy numbering, F2 kept)
@@ -47,20 +57,27 @@ PSET_NAMES = list(PSETS)
 # Compared variants: name (used in result file names and on the command line) -> step-size rule
 # of cma_step_size.STEP_SIZE_RULES. A constant-sigma variant ("none") is left out: with
 # sigma0 ~ 58 nearly every point falls outside the bounds and is resampled, so runs are very slow.
-CMA_VARIANTS = {
-    "csa": "csa",
-    "sfa": "my",
-}
-VARIANT_LABELS = {
-    "csa": "CMA + CSA",
-    "sfa": "CMA + SFA",
-}
+CMA_VARIANTS = {"csa": ["csa", None], "sfa_1_4": ["my", 1 / 4], "sfa_1_8": ["my", 1 / 8]}
+STEP_SIZE_LABELS = {"csa": "CSA", "sfa_1_4": "SFA 1/4", "sfa_1_8": "SFA 1/8"}
 
 
-def run_cmaes(problem, budget, popsize, seed, variant: str) -> NDArray:
-    """One RB-IPOP-CMA-ES run. Returns the best error f - f* at each checkpoint of
+def results_directory(optimizer: str) -> Path:
+    """CMA_RESULTS_DIR when it is set, ~/cmaes_results/<optimizer> otherwise. Not relative to
+    __file__: with `uv sync --no-editable` (cluster) this module lives in site-packages. Not
+    pydes' DEFAULT_RESULTS_DIR either: it holds the DES experiments, with their own *_cma.txt."""
+    explicitly_chosen_directory = os.environ.get("CMA_RESULTS_DIR")
+    if explicitly_chosen_directory:
+        return Path(explicitly_chosen_directory)
+    return Path.home() / "cmaes_results" / optimizer
+
+
+def run_cmaes(problem, budget, popsize, seed, variant: str, optimizer: str) -> NDArray:
+    """One run of the chosen optimizer. Returns the best error f - f* at each checkpoint of
     BUDGET_FRACTIONS."""
-    return run_rb_ipop_cmaes(problem, budget, popsize, seed, CMA_VARIANTS[variant])
+    run_optimizer = OPTIMIZERS[optimizer]
+    return run_optimizer(
+        problem, budget, popsize, seed, CMA_VARIANTS[variant][0], CMA_VARIANTS[variant][1]
+    )
 
 
 class Task(NamedTuple):
@@ -71,6 +88,7 @@ class Task(NamedTuple):
     pset_name: str  # function group, used for the result file name
     variant: str  # key of CMA_VARIANTS
     seed: int
+    optimizer: str  # key of OPTIMIZERS
 
 
 def _run_task(task: Task):
@@ -78,14 +96,18 @@ def _run_task(task: Task):
     process writes them."""
     start = time.perf_counter()
     problem = CECProblem(task.fn, task.n_dims)
-    errors = run_cmaes(problem, BUDGET_PER_DIM * task.n_dims, None, task.seed, task.variant)
+    budget = BUDGET_PER_DIM * task.n_dims
+    errors = run_cmaes(problem, budget, None, task.seed, task.variant, task.optimizer)
     return task, errors, time.perf_counter() - start
 
 
-def make_tasks(dims=DIMS, n_runs=N_RUNS, variants=tuple(CMA_VARIANTS)) -> list[Task]:
+def make_tasks(
+    dims=DIMS, n_runs=N_RUNS, variants=tuple(CMA_VARIANTS), optimizer=DEFAULT_OPTIMIZER
+) -> list[Task]:
     """Every run of the experiment, the most expensive first."""
     tasks = [
-        Task(fn, n_dims, pset_name, variant, seed=SEED + run)  # the same seeds for every variant
+        # the same seeds for every variant
+        Task(fn, n_dims, pset_name, variant, seed=SEED + run, optimizer=optimizer)
         for n_dims in dims
         for pset_name, fns in PSETS.items()
         for fn in fns
@@ -95,7 +117,7 @@ def make_tasks(dims=DIMS, n_runs=N_RUNS, variants=tuple(CMA_VARIANTS)) -> list[T
     return sorted(tasks, key=lambda task: (task.n_dims, task.fn), reverse=True)
 
 
-def generate_ecdf_data(results_dir=RESULTS_DIR, tasks=None, n_workers=N_WORKERS):
+def generate_ecdf_data(results_dir, tasks=None, n_workers=N_WORKERS):
     tasks = make_tasks() if tasks is None else tasks
     results_dir.mkdir(parents=True, exist_ok=True)
     print(f"{len(tasks)} runs on {n_workers} workers, saving to {results_dir}", flush=True)
@@ -115,7 +137,7 @@ def generate_ecdf_data(results_dir=RESULTS_DIR, tasks=None, n_workers=N_WORKERS)
             )
 
 
-def plot_results(results_dir=RESULTS_DIR, dims=DIMS, fixed_targets=TARGETS):
+def plot_results(results_dir, optimizer=DEFAULT_OPTIMIZER, dims=DIMS, fixed_targets=TARGETS):
     """ecdf.png: targets of the DES paper (per function, between the lowest and the highest error
     of the compared variants); ecdf_fixed_targets.png: the same targets f - f* for every function."""
     common = dict(
@@ -123,7 +145,10 @@ def plot_results(results_dir=RESULTS_DIR, dims=DIMS, fixed_targets=TARGETS):
         pset_names=tuple(PSET_NAMES),
         budget_per_dim=BUDGET_PER_DIM,
         algs=tuple(CMA_VARIANTS),
-        labels=tuple(VARIANT_LABELS[v] for v in CMA_VARIANTS),
+        labels=tuple(
+            f"{OPTIMIZER_LABELS[optimizer]} + {STEP_SIZE_LABELS[variant]}"
+            for variant in CMA_VARIANTS
+        ),
     )
     plot_ecdf_from_experiments_results(
         results_dir,
@@ -143,8 +168,12 @@ def plot_results(results_dir=RESULTS_DIR, dims=DIMS, fixed_targets=TARGETS):
 
 def main():
     """No arguments: every variant; `csa sfa`: only these variants, e.g. to add a new variant to
-    the results of the others (same seeds). PYDES_DIMS=10,30 runs only these dimensions. The plots
-    always show every variant of CMA_VARIANTS and every dimension of DIMS."""
+    the results of the others (same seeds). PYDES_DIMS=10,30 runs only these dimensions and
+    CMA_OPTIMIZER chooses the optimizer. The plots always show every variant of CMA_VARIANTS and
+    every dimension of DIMS."""
+    optimizer = os.environ.get("CMA_OPTIMIZER", DEFAULT_OPTIMIZER)
+    if optimizer not in OPTIMIZERS:
+        raise SystemExit(f"unknown optimizer {optimizer!r}, known: {list(OPTIMIZERS)}")
     variants = tuple(sys.argv[1:]) or tuple(CMA_VARIANTS)
     unknown = [v for v in variants if v not in CMA_VARIANTS]
     if unknown:
@@ -157,8 +186,10 @@ def main():
     unknown = [d for d in dims if d not in DIMS]
     if unknown:
         raise SystemExit(f"unknown dimensions {unknown}, known: {DIMS}")
-    generate_ecdf_data(tasks=make_tasks(dims=dims, variants=variants))
-    plot_results()
+    results_dir = results_directory(optimizer)
+    tasks = make_tasks(dims=dims, variants=variants, optimizer=optimizer)
+    generate_ecdf_data(results_dir, tasks=tasks)
+    plot_results(results_dir, optimizer=optimizer)
 
 
 if __name__ == "__main__":
