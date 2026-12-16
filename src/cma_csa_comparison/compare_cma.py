@@ -38,7 +38,7 @@ OPTIMIZERS = {
     "cmaes": run_plain_cmaes,
     "rb-ipop-cmaes": run_rb_ipop_cmaes,
 }
-DEFAULT_OPTIMIZER = "rb-ipop-cmaes"
+DEFAULT_OPTIMIZER = "cmaes"
 OPTIMIZER_LABELS = {
     "cmaes": "CMA",
     "rb-ipop-cmaes": "RB-IPOP-CMA",
@@ -57,8 +57,12 @@ PSET_NAMES = list(PSETS)
 # Compared variants: name (used in result file names and on the command line) -> step-size rule
 # of cma_step_size.STEP_SIZE_RULES. A constant-sigma variant ("none") is left out: with
 # sigma0 ~ 58 nearly every point falls outside the bounds and is resampled, so runs are very slow.
-CMA_VARIANTS = {"csa": ["csa", None], "sfa": ["my", 1.0], "sfa_1_2": ["my", 1 / 2]}
-STEP_SIZE_LABELS = {"csa": "CSA", "sfa": "SFA", "sfa_1_2": "SFA 1/2"}
+CMA_VARIANTS = {"csa": ["csa", None], "sfa": ["my", 1.0], "sfa_d_sigma": ["my", None]}
+STEP_SIZE_LABELS = {
+    "csa": "CSA",
+    "sfa": "SFA",
+    "sfa_d_sigma": "SFA + calculated d_sigma multiplier",
+}
 
 
 def results_directory(optimizer: str) -> Path:

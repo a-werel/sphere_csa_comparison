@@ -26,15 +26,22 @@ def run_plain_cmaes(
     recorder = CheckpointRecorder(
         problem.evaluate_batch, problem.f_global, budget, stop_error=ERROR_FLOOR
     )
-    optimizer = make_optimizer(problem, initial_population_size, seed, step_size_rule)
+    optimizer = make_optimizer(
+        problem, initial_population_size, seed, step_size_rule, d_sigma_factor
+    )
     with suppress(AllTargetsHit):
         while not budget_is_exhausted(recorder, budget) and not optimizer.should_stop():
             run_generation(optimizer, recorder, budget)
     return recorder.checkpoint_errors()
 
 
-def make_optimizer(problem, population_size, seed, step_size_rule) -> CMAWithStepSize:
-    step_size_adaptation = make_step_size(step_size_rule)
+def make_optimizer(
+    problem, population_size, seed, step_size_rule, d_sigma_factor
+) -> CMAWithStepSize:
+    if step_size_rule == "my":
+        step_size_adaptation = make_step_size(step_size_rule, d_sigma_factor=d_sigma_factor)
+    else:
+        step_size_adaptation = make_step_size(step_size_rule)
     centre_of_search_space = (problem.lb + problem.ub) / 2
     mean_width_of_search_space = float(np.mean(problem.ub - problem.lb))
     standard_deviation_of_uniform_search = mean_width_of_search_space / math.sqrt(12)

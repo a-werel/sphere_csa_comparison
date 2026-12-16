@@ -139,7 +139,7 @@ class MyStepSize(StepSizeAdaptation):
 
     needs_mean_shift_history = True
 
-    def __init__(self, history: int | None = None, d_sigma_factor: float = 1.0):
+    def __init__(self, history: int | None = None, d_sigma_factor: float | None = None):
         if history is not None and history < 2:
             raise ValueError("history must be at least 2")
         self.history = history
@@ -147,6 +147,11 @@ class MyStepSize(StepSizeAdaptation):
 
     def setup(self, n_dim: int, popsize: int, mu_eff: float) -> None:
         self.c_sigma = (mu_eff + 2) / (n_dim + mu_eff + 5)
+        self.d_sigma_factor = (
+            self.d_sigma_factor
+            if self.d_sigma_factor is not None
+            else math.sqrt(2 * ((1 - self.c_sigma) ** 2) / (1 + (1 - self.c_sigma) ** 2))
+        )
         self.d_sigma = 1 + 2 * max(0, math.sqrt((mu_eff - 1) / (n_dim + 1)) - 1) + self.c_sigma
         self.d_sigma *= self.d_sigma_factor
         if self.history is None:
@@ -172,7 +177,7 @@ class MyStepSize(StepSizeAdaptation):
             / (np.sum([(1 - self.c_sigma) ** (2 * i) for i in range(self.history_size)]))
             * np.linalg.norm(np.sum(units, axis=0)) ** 2
         )  # S = H * a^2 >= 0
-        log_step = (self.c_sigma / self.d_sigma) * (np.sqrt(signal) - 1)
+        log_step = (self.c_sigma / self.d_sigma) * ((signal - 1) / 2)
         return ctx.sigma * math.exp(min(1.0, max(-1.0, log_step)))
 
 
