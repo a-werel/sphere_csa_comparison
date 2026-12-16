@@ -190,12 +190,65 @@ class MyStepSize(StepSizeAdaptation):
         return ctx.sigma * math.exp(min(1.0, max(-1.0, log_step)))
 
 
+class MyStepSizeAlpha(StepSizeAdaptation):
+    """Sigma rule driven by the directions of the last H mean shifts.
+
+    S = H * ||mean of the last H unit shift directions||^2 is 1 on average under
+    random selection (for any sampling shape), > 1 for consistent directions and
+    < 1 for opposed ones. sqrt(S) plays the role of |p_sigma| / chi_n in CSA:
+        ln sigma += (c_sigma / d_sigma) * (sqrt(S) - 1), clipped to [-1, 1] as in CSA.
+    H = (2 - c_sigma) / c_sigma is the effective number of steps in CSA's path.
+    """
+
+    needs_mean_shift_history = True
+
+    def __init__(self, history: int | None = None, alpha: float = 0.0):
+        if history is not None and history < 2:
+            raise ValueError("history must be at least 2")
+        self.history = history
+        self.alpha = alpha
+
+    def setup(self, n_dim: int, popsize: int, mu_eff: float) -> None:
+        self.c_sigma = (mu_eff + 2) / (n_dim + mu_eff + 5)
+        self.d_sigma = 1 + 2 * max(0, math.sqrt((mu_eff - 1) / (n_dim + 1)) - 1) + self.c_sigma
+        if self.history is None:
+            self.history_size = math.ceil(np.log(0.05) / np.log(1 - self.c_sigma))
+            # self.history_size = max(2, math.floor((2 - self.c_sigma) / self.c_sigma))
+        else:
+            self.history_size = self.history
+
+    def update(self, ctx: StepSizeContext) -> float:
+        recent = [s for s in ctx.mean_shift_history[-self.history_size :] if np.any(s)]
+        if len(recent) < self.history_size:
+            return ctx.sigma  # not enough (non-zero) shifts yet
+        units = np.asarray(
+            [
+                ((1 - self.c_sigma) ** (self.history_size - 1 - i)) * (s / np.linalg.norm(s))
+                for i, s in enumerate(recent)
+            ]
+        )
+        # units = [s / np.linalg.norm(s) for s in recent]
+        # signal = self.history_size * np.sum(np.mean(units, axis=0) ** 2)
+        signal = (
+            1
+            / (np.sum([(1 - self.c_sigma) ** (2 * i) for i in range(self.history_size)]))
+            * np.linalg.norm(np.sum(units, axis=0)) ** 2
+        )  # S = H * a^2 >= 0
+        if signal >= 1.5:
+            return (1 + self.alpha) * ctx.sigma
+        elif signal <= 0.5:
+            return (1 - self.alpha) * ctx.sigma
+        else:
+            return ctx.sigma
+
+
 # Names accepted by make_step_size() and CMAWithStepSize(step_size=...).
 # Register every new rule here.
 STEP_SIZE_RULES: dict[str, type[StepSizeAdaptation]] = {
     "none": NoAdaptation,
     "csa": CSA,
     "my": MyStepSize,
+    "myalpha": MyStepSizeAlpha,
 }
 
 

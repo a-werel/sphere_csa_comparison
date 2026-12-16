@@ -40,6 +40,8 @@ def make_optimizer(
 ) -> CMAWithStepSize:
     if step_size_rule == "my":
         step_size_adaptation = make_step_size(step_size_rule, d_sigma_factor=d_sigma_factor)
+    elif step_size_rule == "myalpha":
+        step_size_adaptation = make_step_size(step_size_rule, alpha=d_sigma_factor)
     else:
         step_size_adaptation = make_step_size(step_size_rule)
     centre_of_search_space = (problem.lb + problem.ub) / 2
