@@ -18,7 +18,7 @@
 set -euo pipefail
 
 # Algorytm: rb-ipop-cmaes (domyślnie) albo cmaes (bez restartów). Każdy ma własny katalog wyników.
-export CMA_OPTIMIZER="${CMA_OPTIMIZER:-rb-ipop-cmaes}"
+export CMA_OPTIMIZER="${CMA_OPTIMIZER:-cmaes}"
 export CMA_RESULTS_DIR="$HOME/cmaes_results/$CMA_OPTIMIZER"
 export MPLBACKEND=Agg              # rysowanie bez ekranu
 # numpy nie może odpalać własnych wątków w każdym z 128 workerów
