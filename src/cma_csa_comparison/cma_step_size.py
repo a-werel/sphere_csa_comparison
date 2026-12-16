@@ -147,10 +147,15 @@ class MyStepSize(StepSizeAdaptation):
 
     def setup(self, n_dim: int, popsize: int, mu_eff: float) -> None:
         self.c_sigma = (mu_eff + 2) / (n_dim + mu_eff + 5)
+        # self.d_sigma_factor = (
+        #     self.d_sigma_factor
+        #     if self.d_sigma_factor is not None
+        #     else math.sqrt(2 * ((1 - self.c_sigma) ** 2) / (1 + (1 - self.c_sigma) ** 2))
+        # )
         self.d_sigma_factor = (
             self.d_sigma_factor
             if self.d_sigma_factor is not None
-            else math.sqrt(2 * ((1 - self.c_sigma) ** 2) / (1 + (1 - self.c_sigma) ** 2))
+            else self._setup_d_sigma_factor(n_dim)
         )
         self.d_sigma = 1 + 2 * max(0, math.sqrt((mu_eff - 1) / (n_dim + 1)) - 1) + self.c_sigma
         self.d_sigma *= self.d_sigma_factor
@@ -159,6 +164,10 @@ class MyStepSize(StepSizeAdaptation):
             # self.history_size = max(2, math.floor((2 - self.c_sigma) / self.c_sigma))
         else:
             self.history_size = self.history
+
+    def _setup_d_sigma_factor(self, n_dim):
+        d_sigma_factor = {10: 1.761131, 30: 2.117407, 50: 1.670831, 100: 1.256138}
+        return d_sigma_factor.get(n_dim, 1.0)
 
     def update(self, ctx: StepSizeContext) -> float:
         recent = [s for s in ctx.mean_shift_history[-self.history_size :] if np.any(s)]
